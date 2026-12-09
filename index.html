@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070b16">
+  <meta name="description" content="大小球分析系统 2.0：基于 API-Football 数据的总进球（Over/Under）量化分析，覆盖全球主流联赛。">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="大小球 2.0">
+  <title>大小球分析系统 2.0 · Over/Under Lab</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="36" height="36">
+          <defs>
+            <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ffb020"/><stop offset="1" stop-color="#ff5b37"/>
+            </linearGradient>
+          </defs>
+          <circle cx="24" cy="24" r="20" fill="none" stroke="url(#lg)" stroke-width="3"/>
+          <path d="M24 9l8 6-3 9H19l-3-9z" fill="none" stroke="#e6eaf5" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M24 9v-6M32 15l6-3M29 24l6 5M19 24l-6 5M16 15l-6-3M16 33l-3 7M32 33l3 7M24 24v14" stroke="#e6eaf5" stroke-width="1.6" fill="none"/>
+        </svg>
+      </div>
+      <div>
+        <h1>大小球分析系统 <span class="ver">2.0</span></h1>
+        <p class="quote" id="dailyQuote" title="点击换一句"></p>
+      </div>
+    </div>
+    <section class="calendar" id="todayCalendar" aria-label="今日日历"></section>
+    <div class="topbar-actions">
+      <span id="quotaPill" class="pill" hidden></span>
+      <button id="btnInstall" class="btn ghost" hidden>安装应用</button>
+      <button id="btnSettings" class="btn ghost">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        API 设置
+      </button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel source">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-mode="live" role="tab">实时数据</button>
+        <button class="tab" data-mode="recommend" role="tab">推荐</button>
+        <button class="tab" data-mode="review" role="tab">复盘</button>
+      </div>
+
+      <div class="pane" id="pane-live">
+        <div class="filters">
+          <label class="field grow">
+            <span>联赛</span>
+            <select id="leagueSelect"></select>
+          </label>
+          <label class="field">
+            <span>赛季</span>
+            <select id="seasonSelect"></select>
+          </label>
+          <div class="seg" id="fixMode">
+            <button class="active" data-fix="next">未来 10 场</button>
+            <button data-fix="last">已结束 10 场</button>
+            <button data-fix="date">按日期</button>
+          </div>
+          <label class="field" id="dateField" hidden>
+            <span>日期</span>
+            <input type="date" id="dateInput">
+          </label>
+          <label class="check" id="mainOnlyField" hidden>
+            <input type="checkbox" id="mainOnly" checked> 仅主流联赛
+          </label>
+          <button class="btn primary" id="btnLoad">获取赛程</button>
+        </div>
+        <div class="hint" id="liveHint">选择联赛后获取赛程，点击任意一场比赛开始分析（每场约 5–7 次请求）。</div>
+        <div class="fixtures" id="fixtureList"></div>
+      </div>
+
+      <div class="pane hidden" id="pane-recommend">
+        <div class="filters">
+          <label class="field">
+            <span>日期</span>
+            <input type="date" id="recDate">
+          </label>
+          <button class="btn primary" id="btnRecommend">生成当日推荐</button>
+          <button class="btn ghost" id="btnRefresh" title="对已推荐的比赛重新拉取最新盘口并重新计算">刷新盘口</button>
+          <span class="hint" id="recHint">从当日主流联赛未开赛的比赛中筛选，推荐最值得投注的 3–5 场（约 40–50 次请求）</span>
+        </div>
+        <div id="recList" class="reco"></div>
+      </div>
+
+      <div class="pane hidden" id="pane-review">
+        <div class="filters">
+          <label class="field">
+            <span>联赛</span>
+            <select id="revLeague"><option value="all">全部联赛</option></select>
+          </label>
+          <label class="field">
+            <span>开始日期</span>
+            <input type="date" id="revFrom">
+          </label>
+          <label class="field">
+            <span>结束日期</span>
+            <input type="date" id="revTo">
+          </label>
+          <label class="field">
+            <span>轮次</span>
+            <select id="revRound"><option value="all">全部轮次</option></select>
+          </label>
+          <button class="btn ghost" id="btnRevReset">清除筛选</button>
+          <button class="btn primary" id="btnReview">复盘已结束的比赛</button>
+          <span class="hint" id="revHint">比赛结束满 1 小时后复盘：核对结果、查找原因，并记入球队数据记录用于下一场分析；复盘范围与统计均按当前筛选条件</span>
+        </div>
+        <div id="revStats"></div>
+        <div id="revList" class="reco"></div>
+        <div id="ledgerWrap"></div>
+      </div>
+    </section>
+
+    <section class="panel progress hidden" id="progress">
+      <div class="bar"><span id="progressBar"></span></div>
+      <div class="hint" id="progressText">准备中…</div>
+    </section>
+
+    <section class="empty" id="empty">
+      <div class="empty-icon">
+        <svg viewBox="0 0 96 96" width="96" height="96" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="48" cy="48" r="34" stroke-dasharray="4 6"/>
+          <path d="M48 22l16 12-6 20H38l-6-20z"/><path d="M48 22v-10M64 34l10-4M58 54l10 8M38 54l-10 8M32 34l-10-4M40 74l-2 10M56 74l2 10"/>
+        </svg>
+      </div>
+      <h2>等待分析</h2>
+      <p>在「实时数据」选一场比赛做完整分析，或切换到「推荐」查看当日最值得关注的比赛。</p>
+    </section>
+
+    <section class="report hidden" id="report"></section>
+  </main>
+
+  <footer class="footer">
+    <span>数据来源：API-Football（api-sports.io）</span>
+    <span>模型：主客场攻防均值，叠加历史大球率 / xG 回归 / 伤停位置 / 历史复盘修正</span>
+    <span>分析结果仅供参考，不构成任何投注建议</span>
+  </footer>
+
+  <button class="fab-back" id="btnBack" hidden aria-label="返回"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg><span>返回</span></button>
+
+  <div class="drawer-mask hidden" id="drawerMask"></div>
+  <aside class="drawer hidden" id="drawer">
+    <h2>API 设置</h2>
+    <label class="field">
+      <span>API-Football Key</span>
+      <input type="password" id="apiKeyInput" placeholder="粘贴你的 API Key" autocomplete="off">
+    </label>
+    <label class="check"><input type="checkbox" id="rapidToggle"> 通过 RapidAPI 调用</label>
+    <label class="check"><input type="checkbox" id="deepToggle"> 深度模式：拉取近期 xG / 射正（每场 +6 次请求）</label>
+    <p class="hint">Key 仅保存在本机浏览器（localStorage），不会上传到任何服务器。</p>
+    <div class="row">
+      <button class="btn primary" id="btnSaveSettings">保存</button>
+      <button class="btn ghost" id="btnClearCache">清除缓存</button>
+    </div>
+    <h3>最近分析</h3>
+    <div class="history" id="historyList"><p class="hint">暂无记录</p></div>
+  </aside>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="./engine.js"></script>
+  <script src="./teams-zh.js"></script>
+  <script src="./calendar.js"></script>
+  <script src="./app.js"></script>
+  <script src="./flows.js"></script>
+</body>
+</html>
