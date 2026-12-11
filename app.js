@@ -417,7 +417,11 @@
   function saveRecord(record) {
     const list = readJSON(LS.records, []);
     const idx = list.findIndex(r => String(r.fixtureId) === String(record.fixtureId));
-    if (idx >= 0) record.review = list[idx].review || null;   // 重复分析同一场时保留已有复盘
+    if (idx >= 0) {
+      record.review = list[idx].review || null;
+      record.oddsOpen = record.oddsOpen || list[idx].oddsOpen || null;
+      record.trend = record.trend || list[idx].trend || null;
+    }   // 重复分析同一场时保留已有复盘
     if (idx >= 0) list[idx] = record; else list.unshift(record);
     if (list.length > 200) list.length = 200;
     writeJSON(LS.records, list);

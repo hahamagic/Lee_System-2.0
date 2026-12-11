@@ -53,8 +53,12 @@
       if (hs.h2h) parts.push(`交锋近 ${hs.h2h.n} 场场均 ${A.f(hs.h2h.avgTotal)} 球`);
       out.push(`历史印证：${parts.join('，')}`);
     }
-    if (r.market.available) {
+    if (r.market && r.market.available) {
       out.push(`盘口对比：主流盘口 ${A.f(r.market.mainLine)} 球，大球 ${A.f(r.market.over)} / 小球 ${A.f(r.market.under)}，市场隐含大球概率 ${A.pc(r.market.impliedOver, 1)}，${r.market.label}`);
+    }
+    if (r.marketTrend) {
+      const t = r.marketTrend;
+      out.push(`盘口变化：首次记录盘口 ${A.f(t.openLine)} 球 → 当前 ${A.f(t.currentLine)} 球（${t.direction}），大球隐含概率变化 ${(t.impliedDelta * 100 >= 0 ? '+' : '')}${(t.impliedDelta * 100).toFixed(1)} 个百分点，已按 ${A.f(t.factor, 2)} 系数修正进球预期`);
     }
     const known = r.injuries.list.filter(i => i.side && i.category);
     if (known.length) out.push(`伤停影响：${known.map(i => `${i.player}（${i.categoryZh}）`).join('、')}缺阵，已按位置修正期望`);
@@ -136,12 +140,20 @@
         const r = A.E.analyze(input);
         r.recScore = recScore(r);
         r.recReasons = recReasons(r);
-        done.push({ fx, r, input });      }
+        const m = A.E.analyzeMarket(A.E.normalizeOdds(bundle.odds), r.lambda.total);
+        e.oddsOpen = m.available ? { line: m.mainLine, over: m.over, under: m.under, impliedOver: m.impliedOver, lambdaMarket: m.lambdaMarket, ts: Date.now() } : null;
+        done.push({ fx, r, input, oddsOpen: e.oddsOpen });
+      }
       done.sort((a, b) => b.r.recScore - a.r.recScore);
       const picks = done.filter(d => d.r.recScore >= 35).slice(0, MAX_PICKS);
       for (const d of done) if (picks.length < MIN_PICKS && picks.indexOf(d) < 0) picks.push(d);
       picks.sort((a, b) => b.r.recScore - a.r.recScore);
-      picks.forEach(d => A.saveRecord(A.makeRecord(d.r, d.input, 'recommend')));
+      picks.forEach((d, i) => {
+        d.r.recRank = i + 1;
+        const record = A.makeRecord(d.r, d.input, 'recommend');
+        record.oddsOpen = d.oddsOpen;
+        A.saveRecord(record);
+      });
       A.state.recommendations = { date, evaluated: evaluated.length, shortlisted: short.length, picks };
       A.writeJSON(A.LS.rec, { date, ts: Date.now(), evaluated: evaluated.length, shortlisted: short.length, pickIds: picks.map(d => d.r.meta.fixtureId) });
       if (window.OUCalendar && date === A.localDate()) window.OUCalendar.setGames(`今日主流联赛可评估 ${evaluated.length} 场 · 已推荐 ${picks.length} 场`);
@@ -185,6 +197,14 @@
         const odds = await A.optional(() => A.apiGet('odds', { fixture: d.fx.fixture.id, bet: 5 })) || [];
         if (!odds.length) continue;
         const input = A.enrich(Object.assign({}, d.input, { odds: A.E.normalizeOdds(odds) }));
+        if (d.oddsOpen) {
+          const nowM = A.E.analyzeMarket(A.E.normalizeOdds(odds), 2.75);
+          input.marketTrend = {
+            openLine: d.oddsOpen.line,
+            lineDelta: nowM.available ? nowM.mainLine - d.oddsOpen.line : 0,
+            impliedDelta: nowM.available ? nowM.impliedOver - d.oddsOpen.impliedOver : 0
+          };
+        }
         const prev = d.r;
         const r = A.E.analyze(input);
         r.recScore = recScore(r);
@@ -199,8 +219,11 @@
         };
         d.r = r;
         d.input = input;
+        d.trend = r.marketTrend || null;
         const record = A.makeRecord(r, input, 'recommend');
         record.refresh = d.change;
+        record.oddsOpen = d.oddsOpen;
+        record.trend = d.trend;
         A.saveRecord(record);
         ok += 1;
       }
@@ -225,6 +248,23 @@
     return `<div class="rec-refreshed">${chips.length ? chips.join('') : `<span class="chg ok">盘口已刷新（${A.esc(t)}），无变化</span>`}</div>`;
   }
 
+  function callBlock(r, d) {
+    const v = r.verdict || {};
+    const mk = r.market || {};
+    const score = r.recScore !== undefined ? r.recScore : 0;
+    const weak = score < 35;
+    const type = weak ? 'neutral' : (v.type || 'neutral');
+    const play = type === 'over' ? `大 ${A.f(v.refLine)} 球` : type === 'under' ? `小 ${A.f(v.refLine)} 球` : '观望 · 不推荐投注';
+    const lineText = mk.available ? `盘口 ${A.f(mk.mainLine)} · 大球 ${A.f(mk.over)} / 小球 ${A.f(mk.under)}` : '暂无盘口数据';
+    const t = d && (d.trend || (r.marketTrend));
+    const why = weak && v.type && v.type !== 'neutral' ? `模型倾向${v.label}，但盘口线上的优势不足（推荐分 ${score}），暂不推荐出手` : '';
+    return `<div class="reco-call v-${type}">
+      <div><span class="call-label">我的判断</span><b class="call-main">${weak ? '观望' : A.esc(v.label || '观望')}${!weak && v.strength && v.strength !== '中性' ? ' · ' + A.esc(v.strength) : ''}</b></div>
+      <span class="call-play">${A.esc(play)}</span>
+      <span class="call-meta">信心 ${A.esc(v.confidenceLabel || '—')} · ${A.esc(lineText)}${why ? ' · ' + A.esc(why) : ''}</span>
+      ${t ? `<span class="call-trend">${A.esc(t.direction)}：首次 ${A.f(t.openLine)} → 当前 ${A.f(t.currentLine)} 球</span>` : (d && d.oddsOpen ? '<span class="call-trend">已记录开盘盘口，点「刷新盘口」可看变化</span>' : '')}
+    </div>`;
+  }
   function pickCard(d, i) {
     const r = d.r;
     const g = gradeOf(r.recScore);
@@ -233,8 +273,8 @@
         <span class="rank">${i + 1}</span>
         <div class="rec-match">${duel(d.fx.teams.home, d.fx.teams.away)}${metaLine({ date: d.fx.fixture.date, round: d.fx.league && d.fx.league.round }, A.leagueZh(d.fx.league.id, d.fx.league.name))}</div>
       </div>
+      ${callBlock(r, d)}
       <div class="rec-strip">
-        <span class="rec-verdict v-${r.verdict.type}"><b>【${A.esc(r.verdict.label)}】</b></span>
         <span>最可能 <b class="num">${r.verdict.range.lo} - ${r.verdict.range.hi} 球</b></span>
         <span>信心<b>${A.esc(r.verdict.confidenceLabel)}</b></span>
         <span>预期总进球 <b class="num">${A.f(r.lambda.total)}</b></span>
@@ -276,8 +316,8 @@
       <div class="rec-head">
         <div class="rec-match">${duel(rec.home, rec.away)}${metaLine(rec, rec.league && (rec.league.zh || rec.league.name))}</div>
       </div>
+      ${callBlock({ verdict: v, market: (rec.prep.market || {}) }, { oddsOpen: rec.oddsOpen, trend: rec.trend })}
       <div class="rec-strip">
-        <span class="rec-verdict v-${v.type || 'neutral'}"><b>【${A.esc(v.label || '')}】</b></span>
         <span>最可能 <b class="num">${v.range ? v.range.lo + ' - ' + v.range.hi + ' 球' : '—'}</b></span>
       </div>
       ${changeChips(rec.refresh)}

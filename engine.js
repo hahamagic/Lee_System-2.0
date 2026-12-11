@@ -830,6 +830,29 @@
       }
     }
 
+    // 盘口变化修正：升盘表示市场向大球移动，降盘反之；水位变化作为次要信号
+    let marketTrend = null;
+    if (input.marketTrend && preMarket.available) {
+      const dl = num(input.marketTrend.lineDelta) || 0;
+      const dp = num(input.marketTrend.impliedDelta) || 0;
+      const raw = 0.12 * dl + 0.3 * dp;
+      const tf = 1 + clamp(raw, -0.1, 0.1);
+      if (Math.abs(tf - 1) > 0.001) {
+        const before = lambdaHome + lambdaAway;
+        lambdaHome *= tf;
+        lambdaAway *= tf;
+        steps.push({ label: '盘口变化修正（升盘/降盘 + 水位）', home: lambdaHome, away: lambdaAway, total: lambdaHome + lambdaAway, factor: tf });
+      }
+      marketTrend = {
+        openLine: num(input.marketTrend.openLine),
+        currentLine: preMarket.mainLine,
+        lineDelta: dl,
+        impliedDelta: dp,
+        factor: tf,
+        direction: dl > 0.01 ? '升盘' : (dl < -0.01 ? '降盘' : (dp > 0.03 ? '大球水位走低' : dp < -0.03 ? '小球水位走低' : '盘口稳定'))
+      };
+    }
+
     const lambdaTotal = lambdaHome + lambdaAway;
     const dist = distTotal(lambdaTotal);
     const lines = [1.5, 2.5, 3.5].map(L => ({ line: L, over: pOver(lambdaTotal, L), under: 1 - pOver(lambdaTotal, L) }));
@@ -949,7 +972,8 @@
         notes: env.notes,
         tags: env.tags,
         factor: env.factor
-      }
+      },
+      marketTrend
     };
   }
 
@@ -1322,6 +1346,6 @@
     AVG_HOME, AVG_AWAY, BUCKETS, CURATED_LEAGUES,
     num, pct, pOver, pmf, distTotal, impliedOver, invertPoisson, lambdaFromDist, minuteBuckets, overRates, normPos,
     extractJsonValues, classify, parsePasted, fromApiBundle, fromClean, analyze, toMarkdown,
-    ledgerBias, ledgerUpdate, buildReview, reviewStats, normalizeOdds
+    ledgerBias, ledgerUpdate, buildReview, reviewStats, normalizeOdds, analyzeMarket
   };
 });
