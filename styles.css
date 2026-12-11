@@ -389,6 +389,17 @@ td.mid { color: var(--muted); }
 .fab-back:hover { background: rgba(20, 30, 56, 0.92); }
 .fab-back[hidden] { display: none; }
 
+.rev-summary { background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+.rev-summary-head { font-weight: 600; font-size: 14px; margin-bottom: 10px; }
+.rev-summary table { font-size: 12px; }
+.rev-summary th, .rev-summary td { white-space: nowrap; }
+
+.conn-result { font-size: 12px; }
+.conn-result .conn { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); }
+.conn-result .conn div { display: flex; justify-content: space-between; gap: 12px; }
+.conn-result .conn span { color: var(--muted); flex: none; }
+.conn-result .conn b { font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+
 @media (prefers-reduced-motion: reduce) {
   .aurora span, .bar-col .stack, .gauge .fill { animation: none; transition: none; }
 }

@@ -10,7 +10,7 @@
   const pc = (v, d) => (v === null || v === undefined ? '—' : (v * 100).toFixed(d || 0) + '%');
   const clamp01 = v => Math.max(0, Math.min(1, v));
   const API_HOST = 'v3.football.api-sports.io';
-  const LS = { key: 'ou2.apiKey', rapid: 'ou2.rapid', deep: 'ou2.deep', leagues: 'ou2.leagues', squad: 'ou2.squad.', history: 'ou2.history', records: 'ou2.records', ledger: 'ou2.ledger', rec: 'ou2.rec', referees: 'ou2.referees' };
+  const LS = { key: 'ou2.apiKey', rapid: 'ou2.rapid', deep: 'ou2.deep', leagues: 'ou2.leagues', squad: 'ou2.squad.', history: 'ou2.history', records: 'ou2.records', ledger: 'ou2.ledger', rec: 'ou2.rec', referees: 'ou2.referees', lastReview: 'ou2.lastReview' };
 
   const state = { mode: 'live', fixMode: 'next', leagues: [], fixtures: [], result: null, input: null, deferredPrompt: null, quota: null };
 
@@ -51,7 +51,9 @@
       : { 'x-apisports-key': key };
     let res;
     try { res = await fetch(url.toString(), { headers }); state.calls += 1; }
-    catch (e) { throw new ApiError('网络请求失败（可能是跨域限制或网络异常），可改用「粘贴 JSON」模式', 0); }
+    catch (e) {
+      throw new ApiError('网络请求失败（' + (e && e.message ? e.message : '未知错误') + '）。可点「API 设置」里的「测试连接」查看详情', 0);
+    }
     const remaining = res.headers.get('x-ratelimit-requests-remaining');
     if (remaining !== null) { state.quota = remaining; renderQuota(); }
     const data = await res.json().catch(() => ({}));
@@ -798,6 +800,7 @@
     $('#btnLoad').addEventListener('click', loadFixtures);
     $('#btnSettings').addEventListener('click', () => openDrawer(true));
     $('#btnBack').addEventListener('click', closeReport);
+    $('#btnTestConn').addEventListener('click', testConnection);
     window.addEventListener('resize', fitNamesSoon);
     $('#drawerMask').addEventListener('click', () => openDrawer(false));
     $('#btnSaveSettings').addEventListener('click', () => {
@@ -871,6 +874,46 @@
     tm, tmText, fitNames, fitNamesSoon, leagueZh, logo, localTz, localDate, fmtTime, roundLabel, progress, present, toast, needKey, fetchWeather, fetchVenue, loadTeamPlayers,
     enrich, metaOf, loadSquadPositions, saveRecord, makeRecord
   };
+
+  // ---------- 连接诊断 ----------
+  async function testConnection() {
+    const out = [];
+    const line = (k, v) => out.push(`<div><span>${esc(k)}</span><b>${v}</b></div>`);
+    const el = $('#connResult');
+    el.hidden = false;
+    el.innerHTML = '<p class="hint">正在测试…</p>';
+    line('当前地址', esc(location.href));
+    line('浏览器联网状态', navigator.onLine ? '在线' : '离线');
+    let ip = '未知';
+    try {
+      const r = await fetch('https://api.ipify.org?format=json', { signal: AbortSignal.timeout(6000) });
+      const j = await r.json();
+      ip = esc(j && j.ip ? j.ip : '未知');
+    } catch (e) { ip = '无法获取（' + esc(e && e.message ? e.message : '网络异常') + '）'; }
+    line('出口 IP', ip);
+    const key = localStorage.getItem(LS.key);
+    let ok = false;
+    if (key) {
+      const started = Date.now();
+      try {
+        const headers = localStorage.getItem(LS.rapid) === '1'
+          ? { 'x-rapidapi-key': key, 'x-rapidapi-host': API_HOST }
+          : { 'x-apisports-key': key };
+        const res = await fetch('https://' + API_HOST + '/status', { headers });
+        const remain = res.headers.get('x-ratelimit-requests-remaining');
+        line('数据接口', res.ok ? `连接正常（HTTP ${res.status}，耗时 ${Date.now() - started} 毫秒）` : `接口返回 HTTP ${res.status}`);
+        if (remain !== null) line('今日剩余请求', esc(remain));
+        const aco = res.headers.get('access-control-allow-origin');
+        line('跨域许可', aco === null ? '未返回（浏览器可能拦截请求）' : esc(aco));
+        ok = res.ok;
+      } catch (e) {
+        line('数据接口', '连接失败：' + esc(e && e.message ? e.message : '网络异常'));
+      }
+    } else {
+      line('数据接口', '尚未填写 API Key');
+    }
+    el.innerHTML = `<div class="conn">${out.join('')}</div><p class="hint">${ok ? '连接正常，可以正常使用。' : '连接异常，请把以上信息发给助手排查。'}</p>`;
+  }
 
   document.addEventListener('DOMContentLoaded', init);
 })();

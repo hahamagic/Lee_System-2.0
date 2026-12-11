@@ -8,6 +8,22 @@
   const MAX_PICKS = 5;
   const MIN_PICKS = 3;
   const DIR = { win: '方向命中', loss: '方向未中', none: '未给方向', push: '走盘' };
+  function actualText(rec, rv) {
+    const a = rec.actual || (rv && rv.status === 'done' ? { homeGoals: rv.homeGoals, awayGoals: rv.awayGoals, total: rv.total } : null);
+    if (!a || a.homeGoals === null || a.homeGoals === undefined) {
+      if (rv && rv.status === 'pending') return rv.reason === 'tooEarly' ? '待复盘：结束未满 1 小时' : '待复盘：比赛未结束';
+      return '—';
+    }
+    return `${A.tmText(rec.home.name)} ${a.homeGoals} - ${a.awayGoals} ${A.tmText(rec.away.name)}`;
+  }
+  function summaryBanner(s) {
+    if (!s) return '';
+    const items = s.items || [];
+    return `<div class="rev-summary">
+      <div class="rev-summary-head">本次复盘（${A.esc(A.fmtTime(new Date(s.ts).toISOString()))}）：核对 ${s.matched} 场，完成 ${s.done} 场${s.still ? '，待复盘 ' + s.still + ' 场' : ''}</div>
+      ${items.length ? `<table><thead><tr><th>对阵</th><th>赛前结论</th><th>实际比分</th><th>方向</th><th>区间</th><th>偏差</th></tr></thead><tbody>${items.map(x => `<tr><td>${A.esc(A.tmText(x.home))} vs ${A.esc(A.tmText(x.away))}</td><td>${A.esc(x.verdict)}</td><td class="num">${A.esc(x.score)}（${x.total} 球）</td><td class="${x.direction === 'win' ? 'pos' : x.direction === 'loss' ? 'neg' : 'mid'}">${DIR[x.direction] || '—'}</td><td class="${x.range ? 'pos' : 'neg'}">${x.range ? '命中' : '未中'}</td><td class="num">${x.err >= 0 ? '+' : ''}${A.f(x.err)}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">本次没有已结束且可复盘的比赛。</p>'}
+    </div>`;
+  }
 
   // ---------- 推荐分 ----------
   function recScore(r) {
@@ -273,8 +289,8 @@
 
   // ---------- 复盘 ----------
   // 复盘筛选：联赛 / 时间范围 / 轮次（选项来自本机已有记录）
-  function reviewFilters() {
-    const all = A.readJSON(A.LS.records, []);
+  function reviewFilters(source) {
+    const all = source || A.readJSON(A.LS.records, []);
     const lg = A.$('#revLeague').value;
     const rd = A.$('#revRound').value;
     const from = A.$('#revFrom').value;
@@ -304,7 +320,7 @@
     try {
       const all = A.readJSON(A.LS.records, []);
       if (!all.length) { A.toast('暂无需要复盘的记录：请先在「推荐」或「实时数据」分析比赛', 'error'); return; }
-      const records = reviewFilters();
+      const records = reviewFilters(all);
       if (!records.length) { A.toast('当前筛选条件下没有比赛', 'error'); return; }
       const pending = records.filter(r => r.fixtureId && (!r.review || r.review.status !== 'done'));
       let done = 0;
@@ -320,6 +336,7 @@
       });
       const dates = Object.keys(byDate);
       let matched = 0;
+      const lastItems = [];
       for (let i = 0; i < dates.length; i++) {
         const chunk = byDate[dates[i]];
         A.progress(`核对比赛结果 ${i + 1}/${dates.length}（${dates[i]}）…`, i / Math.max(dates.length, 1));
@@ -332,6 +349,25 @@
           matched += 1;
           const rv = A.E.buildReview(rec, fx, Date.now());
           rec.review = rv;
+          rec.actual = {
+            homeGoals: rv.homeGoals !== undefined ? rv.homeGoals : null,
+            awayGoals: rv.awayGoals !== undefined ? rv.awayGoals : null,
+            total: rv.total !== undefined ? rv.total : null,
+            status: rv.status,
+            reason: rv.reason || null,
+            ts: Date.now()
+          };
+          if (rv.status === 'done') {
+            lastItems.push({
+              home: rec.home.name, away: rec.away.name,
+              score: rec.actual.homeGoals + ' - ' + rec.actual.awayGoals,
+              total: rec.actual.total,
+              verdict: (rec.prep.verdict || {}).label || '—',
+              direction: rv.hit.direction,
+              range: rv.hit.range,
+              err: rv.err.total
+            });
+          }
           if (rv.status === 'done') {
             A.E.ledgerUpdate(ledger, rec, rv);
             done += 1;
@@ -344,9 +380,11 @@
           } else still += 1;
         }
       }
+      const summary = { ts: Date.now(), pending: pending.length, matched, done, still, items: lastItems };
       A.writeJSON(A.LS.ledger, ledger);
       A.writeJSON(A.LS.referees, referees);
       A.writeJSON(A.LS.records, all);
+      A.writeJSON(A.LS.lastReview, summary);
       renderReview();
       A.toast(done ? `已复盘 ${done} 场${still ? '，' + still + ' 场尚未结束满 1 小时' : ''}` : (matched ? `${still} 场尚未结束满 1 小时，稍后再试` : '未能获取比赛结果，请稍后重试'));
     } catch (e) {
@@ -363,8 +401,10 @@
   function renderReview() {
     const records = reviewFilters();
     const st = A.E.reviewStats(records);
+    const hint = A.$('#revHint');
+    if (hint) hint.textContent = `当前筛选：${records.length} 场比赛（共 ${(A.readJSON(A.LS.records, []) || []).length} 场记录）。比赛结束满 1 小时后可以复盘，复盘范围与统计均按当前筛选条件。`;
     const pending = records.filter(r => !r.review || r.review.status !== 'done').length;
-    A.$('#revStats').innerHTML = `<div class="stat-grid">
+    A.$('#revStats').innerHTML = summaryBanner(A.readJSON(A.LS.lastReview, null)) + `<div class="stat-grid">
       ${statBlock('已复盘', st.n, pending ? pending + ' 场待复盘' : '')}
       ${statBlock('方向命中', `${st.wins} / ${st.directed}`, `命中率 ${A.pc(st.directionRate, 0)}`)}
       ${statBlock('区间命中', `${st.rangeHits} / ${st.n}`, `命中率 ${A.pc(st.rangeRate, 0)}`)}
@@ -396,7 +436,7 @@
             ${statBlock('赛前结论', A.esc(v.label || '—'), v.range ? `${v.range.lo} - ${v.range.hi} 球 · 信心${A.esc(v.confidenceLabel || '')}` : '')}
             ${statBlock('预期总进球', A.f(lam.total), `主 ${A.f(lam.home)} / 客 ${A.f(lam.away)}`)}
             ${statBlock('主流盘口', mk.available ? A.f(mk.mainLine) + ' 球' : '—', mk.available ? '市场隐含 ' + A.f(mk.lambdaMarket) + ' 球' : '')}
-            ${statBlock('实际比分', finished ? fmtScore(rec, rv) : '—', finished ? '共 ' + rv.total + ' 球' : '')}
+            ${statBlock('实际比分', actualText(rec, rv), rec.actual && rec.actual.total !== null && rec.actual.total !== undefined ? '共 ' + rec.actual.total + ' 球' : '')}
           </div>
           ${finished ? `<div class="chips">
             <span class="chip ${rv.hit.direction === 'win' ? 'pos' : rv.hit.direction === 'loss' ? 'neg' : ''}">方向：${DIR[rv.hit.direction] || ''}</span>
@@ -473,8 +513,22 @@
       A.$('#revRound').value = 'all';
       A.$('#revFrom').value = '';
       A.$('#revTo').value = '';
+      A.$$('#revPresets button').forEach(x => x.classList.toggle('active', x.dataset.days === 'all'));
       renderReview();
     });
+    A.$$('#revPresets button').forEach(b => b.addEventListener('click', () => {
+      const k = b.dataset.days;
+      const today = new Date();
+      const fmt = d => A.localDate(d);
+      let from = '', to = '';
+      if (k === 'today') { from = to = fmt(today); }
+      else if (k === 'yesterday') { const y = new Date(today.getTime() - 864e5); from = to = fmt(y); }
+      else if (k === '7') { from = fmt(new Date(today.getTime() - 6 * 864e5)); to = fmt(today); }
+      A.$('#revFrom').value = from;
+      A.$('#revTo').value = to;
+      A.$$('#revPresets button').forEach(x => x.classList.toggle('active', x === b));
+      renderReview();
+    }));
     A.$('#btnRefresh').addEventListener('click', refreshOdds);
     A.$('#recDate').addEventListener('change', () => { A.state.recommendations = null; renderRecommendations(); });
     renderRecommendations();
